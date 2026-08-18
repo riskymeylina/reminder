@@ -113,7 +113,7 @@ class BookData {
       author: 'Andrea Hirata',
       genre: 'Fiksi',
       coverColor: '1A237E',
-      coverUrl: 'https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=600&auto=format&fit=crop&q=80',
+      coverUrl: 'https://upload.wikimedia.org/wikipedia/id/8/8e/Laskar_pelangi_sampul.jpg',
       year: 2005,
       synopsis:
           'Kisah inspiratif tentang sepuluh anak Belitung yang berjuang untuk mendapatkan pendidikan meski dalam keterbatasan. Novel ini menggambarkan semangat, persahabatan, dan mimpi-mimpi besar yang tak pernah padam.',
@@ -130,7 +130,7 @@ class BookData {
       author: 'Pramoedya Ananta Toer',
       genre: 'Sejarah',
       coverColor: '7B1FA2',
-      coverUrl: 'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=600&auto=format&fit=crop&q=80',
+      coverUrl: 'https://covers.openlibrary.org/b/id/6643692-L.jpg',
       year: 1980,
       synopsis:
           'Roman pertama dari Tetralogi Buru yang mengisahkan Minke, seorang pemuda Indonesia di era kolonial Belanda, dan perjuangannya melawan penindasan melalui jurnalisme dan pemikiran.',
@@ -181,7 +181,7 @@ class BookData {
       author: 'Ahmad Fuadi',
       genre: 'Fiksi',
       coverColor: '4A148C',
-      coverUrl: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?w=600&auto=format&fit=crop&q=80',
+      coverUrl: 'https://covers.openlibrary.org/b/id/14303993-L.jpg',
       year: 2009,
       synopsis:
           'Kisah enam sahabat dari sebuah pesantren di Jawa Barat yang bermimpi meraih dunia. Dengan semangat "man jadda wajada", mereka berjuang mewujudkan mimpi-mimpi besar mereka.',
@@ -232,7 +232,7 @@ class BookData {
       author: 'Henry Manampiring',
       genre: 'Filsafat',
       coverColor: '6A1B9A',
-      coverUrl: 'https://images.unsplash.com/photo-1532012164546-f432f2e3777a?w=600&auto=format&fit=crop&q=80',
+      coverUrl: 'https://upload.wikimedia.org/wikipedia/id/f/ff/Filsafat-teras-5c6141eec112fe4c8123aeb2.jpg',
       year: 2018,
       synopsis:
           'Pengenalan filsafat Stoa dalam bahasa Indonesia yang ringan dan aplikatif. Mengajarkan cara hidup tenang dan bahagia di tengah dunia yang penuh stres dan ketidakpastian.',

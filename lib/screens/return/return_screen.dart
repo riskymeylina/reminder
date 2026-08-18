@@ -22,7 +22,8 @@ const _blueTag = Color(0xFFE3F2FD);
 const _blueText = Color(0xFF1E88E5);
 
 class ReturnScreen extends StatefulWidget {
-  const ReturnScreen({super.key});
+  final VoidCallback? onBackToHome;
+  const ReturnScreen({super.key, this.onBackToHome});
 
   @override
   State<ReturnScreen> createState() => _ReturnScreenState();
@@ -193,6 +194,7 @@ class _ReturnScreenState extends State<ReturnScreen> {
   Widget _buildCurvedHeader(BuildContext context) {
     final top = MediaQuery.of(context).padding.top;
     final canPop = Navigator.canPop(context);
+    final showBack = canPop || widget.onBackToHome != null;
 
     return Container(
       margin: EdgeInsets.fromLTRB(16, top + 10, 16, 8),
@@ -203,9 +205,15 @@ class _ReturnScreenState extends State<ReturnScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
-          if (canPop) ...[
+          if (showBack) ...[
             IconButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () {
+                if (widget.onBackToHome != null) {
+                  widget.onBackToHome!();
+                } else if (canPop) {
+                  Navigator.pop(context);
+                }
+              },
               icon: const Icon(Icons.arrow_back_ios_rounded, color: _white, size: 20),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
@@ -213,33 +221,14 @@ class _ReturnScreenState extends State<ReturnScreen> {
             const SizedBox(width: 12),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Pengembalian Buku',
-                  style: GoogleFonts.poppins(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: _white,
-                  ),
-                ),
-                Text(
-                  'Pilih buku untuk proses pengembalian di Detail Buku',
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: _white.withValues(alpha: 0.7),
-                  ),
-                ),
-              ],
+            child: Text(
+              'Pengembalian Buku',
+              style: GoogleFonts.poppins(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: _white,
+              ),
             ),
-          ),
-          IconButton(
-            onPressed: _fetchBorrowings,
-            icon: const Icon(Icons.refresh_rounded, color: _white, size: 20),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
           ),
         ],
       ).animate().fadeIn(duration: 450.ms).slideY(begin: -0.05),

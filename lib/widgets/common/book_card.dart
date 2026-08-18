@@ -175,6 +175,10 @@ class BookCard extends StatelessWidget {
             width: width ?? double.infinity,
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => _buildFallbackCover(height: height, width: width),
+            loadingBuilder: (_, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return _buildFallbackCover(height: height, width: width);
+            },
           )
         : _buildFallbackCover(height: height, width: width);
 

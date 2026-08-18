@@ -20,7 +20,8 @@ const _greenOk    = Color(0xFF27AE60);
 
 
 class WishlistScreen extends StatefulWidget {
-  const WishlistScreen({super.key});
+  final VoidCallback? onBackToHome;
+  const WishlistScreen({super.key, this.onBackToHome});
 
   @override
   State<WishlistScreen> createState() => _WishlistScreenState();
@@ -51,8 +52,8 @@ class _WishlistScreenState extends State<WishlistScreen> {
       title: 'Sapiens',
       author: 'Yuval Noah Harari',
       genre: 'Sains',
-      coverColor: '0D47A1',
-      coverUrl: 'https://upload.wikimedia.org/wikipedia/en/0/06/Sapiens_A_Brief_History_of_Humankind.jpg',
+      coverColor: '1A2B5E',
+      coverUrl: 'https://covers.openlibrary.org/b/isbn/9780062316097-L.jpg',
       year: 2011,
       synopsis: 'Sejarah singkat umat manusia dari masa lalu hingga sekarang.',
       isAvailable: true,
@@ -65,8 +66,8 @@ class _WishlistScreenState extends State<WishlistScreen> {
       title: 'Atomic Habits',
       author: 'James Clear',
       genre: 'Self-Help',
-      coverColor: 'E65100',
-      coverUrl: 'https://images-na.ssl-images-amazon.com/images/S/compressed.photo.goodreads.com/books/1655988385i/40121378.jpg',
+      coverColor: '283593',
+      coverUrl: 'https://covers.openlibrary.org/b/isbn/9780735211292-L.jpg',
       year: 2018,
       synopsis: 'Perubahan kecil yang memberikan hasil luar biasa.',
       isAvailable: true,
@@ -80,7 +81,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
       author: 'Henry Manampiring',
       genre: 'Filsafat',
       coverColor: '6A1B9A',
-      coverUrl: 'https://images-na.ssl-images-amazon.com/images/S/compressed.photo.goodreads.com/books/1550570535i/43831818.jpg',
+      coverUrl: 'https://upload.wikimedia.org/wikipedia/id/f/ff/Filsafat-teras-5c6141eec112fe4c8123aeb2.jpg',
       year: 2018,
       synopsis: 'Pengenalan filsafat Stoa dalam bahasa Indonesia yang ringan dan aplikatif.',
       isAvailable: true,
@@ -172,7 +173,13 @@ class _WishlistScreenState extends State<WishlistScreen> {
       child: Row(
         children: [
           IconButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () {
+              if (widget.onBackToHome != null) {
+                widget.onBackToHome!();
+              } else if (Navigator.canPop(context)) {
+                Navigator.pop(context);
+              }
+            },
             icon: const Icon(Icons.arrow_back_ios_rounded, color: Colors.white, size: 20),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),

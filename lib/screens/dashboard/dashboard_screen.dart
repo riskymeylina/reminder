@@ -14,6 +14,9 @@ import '../wishlist/wishlist_screen.dart';
 
 import 'dart:convert';
 import '../../core/services/api_service.dart';
+import '../../core/services/permission_service.dart';
+import '../../core/services/geofence_service.dart';
+import '../../core/controllers/reminder_controller.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Navy / White / Grey colour palette
@@ -47,6 +50,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _loadUserProfile();
+    _initPermissionsAndServices();
+  }
+
+  Future<void> _initPermissionsAndServices() async {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      // 1. Jalankan alur perizinan (Notifikasi -> Lokasi Foreground -> Lokasi Background)
+      await PermissionService.instance.requestAllAppPermissions(context);
+      
+      // 2. Aktifkan geofence otomatis jika izin telah diberikan
+      await GeofenceService().startGeofencing();
+
+      // 3. Evaluasi reminder pengembalian/peminjaman dari backend
+      await ReminderController.instance.syncAndEvaluateRemindersFromApi();
+    });
   }
 
   Future<void> _loadUserProfile() async {
@@ -90,11 +108,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           },
         );
       case 1:
-        return const BorrowingScreen();
+        return BorrowingScreen(onBackToHome: () => _onNavTap(0));
       case 2:
-        return const WishlistScreen();
+        return WishlistScreen(onBackToHome: () => _onNavTap(0));
       case 3:
-        return const ReturnScreen();
+        return ReturnScreen(onBackToHome: () => _onNavTap(0));
       case 4:
         return _ProfileTab(user: _user);
       default:
@@ -664,8 +682,15 @@ class _HomeTabState extends State<_HomeTab> {
                       child: AspectRatio(
                         aspectRatio: 1.05,
                         child: cover.isNotEmpty
-                            ? Image.network(cover, fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => _bookCoverPlaceholder(title))
+                            ? Image.network(
+                                cover,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => _bookCoverPlaceholder(title),
+                                loadingBuilder: (_, child, loadingProgress) {
+                                  if (loadingProgress == null) return child;
+                                  return _bookCoverPlaceholder(title);
+                                },
+                              )
                             : _bookCoverPlaceholder(title),
                       ),
                     ),
@@ -1182,14 +1207,14 @@ class _ProfileTabState extends State<_ProfileTab> {
   Widget build(BuildContext context) {
     final String displayName  = widget.user.name.isNotEmpty  ? widget.user.name  : 'Pengguna';
     final String displayNim   = widget.user.nim.isNotEmpty   ? widget.user.nim   : '-';
-    final String displayProdi = widget.user.prodi.isNotEmpty ? widget.user.prodi : 'Informatika';
+    final String displayProdi = widget.user.prodi.isNotEmpty ? widget.user.prodi : 'Belum diatur';
 
     // Cream background + navy accent
-    const Color _cream     = Color(0xFFF5F0EB);
-    const Color _creamDark = Color(0xFFEDE6DC);
+    const Color creamBg     = Color(0xFFF5F0EB);
+    const Color creamDarkBg = Color(0xFFEDE6DC);
 
     return Container(
-      color: _cream,
+      color: creamBg,
       child: Stack(
         children: [
           // ── Header Background ──────────────────────────────────────────
@@ -1248,7 +1273,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                           height: 108,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: _creamDark,
+                            color: creamDarkBg,
                             border: Border.all(color: _white, width: 4),
                             boxShadow: [
                               BoxShadow(
@@ -1485,13 +1510,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _emailController;
   late TextEditingController _addressController;
   late TextEditingController _passwordController;
-  String _selectedProdi = 'Informatika';
+  String _selectedProdi = 'Pilih Program Studi';
   String _base64Image = '';
   bool _isSaving = false;
 
   final ImagePicker _picker = ImagePicker();
 
   final List<String> _prodiOptions = [
+    'Pilih Program Studi',
     'Informatika',
     'Sistem Informasi',
     'Teknik Komputer',
@@ -1509,7 +1535,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _emailController = TextEditingController(text: widget.user.email);
     _addressController = TextEditingController(text: widget.user.alamat);
     _passwordController = TextEditingController();
-    _selectedProdi = widget.user.prodi.isNotEmpty ? widget.user.prodi : 'Informatika';
+    _selectedProdi = widget.user.prodi.isNotEmpty && _prodiOptions.contains(widget.user.prodi)
+        ? widget.user.prodi
+        : 'Pilih Program Studi';
     _base64Image = widget.user.fotoUrl;
   }
 
@@ -1555,7 +1583,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       final response = await ApiService.put('/auth/profile', {
         'name': _nameController.text.trim(),
         'nim': _nimController.text.trim(),
-        'prodi': _selectedProdi,
+        'prodi': _selectedProdi == 'Pilih Program Studi' ? '' : _selectedProdi,
         'telepon': _phoneController.text.trim(),
         'email': _emailController.text.trim(),
         'alamat': _addressController.text.trim(),
@@ -1782,7 +1810,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             ),
                             child: DropdownButtonHideUnderline(
                               child: DropdownButton<String>(
-                                value: _prodiOptions.contains(_selectedProdi) ? _selectedProdi : 'Informatika',
+                                value: _prodiOptions.contains(_selectedProdi) ? _selectedProdi : 'Pilih Program Studi',
                                 icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _navy),
                                 isExpanded: true,
                                 style: GoogleFonts.poppins(color: _textDark, fontSize: 13, fontWeight: FontWeight.w500),
@@ -1823,7 +1851,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       _inputField('Password Baru (opsional)', _passwordController, null, obscureText: true),
                     ),
                     const SizedBox(height: 24),
-                    // Save Button
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _navy,
@@ -1933,285 +1960,176 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Liquid Navigation Bar  (StatefulWidget untuk animasi blob)
+// Premium Modern Navigation Bar
 // ─────────────────────────────────────────────────────────────────────────────
-class _NavyBottomNav extends StatefulWidget {
+class _NavyBottomNav extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
   const _NavyBottomNav({required this.currentIndex, required this.onTap});
 
-  @override
-  State<_NavyBottomNav> createState() => _NavyBottomNavState();
-}
-
-class _NavyBottomNavState extends State<_NavyBottomNav>
-    with SingleTickerProviderStateMixin {
-  // Bar colour tokens
-  static const _barBg      = Color(0xFF080E24);
-  static const _barTop     = Color(0xFF0D1538);
-  static const _blobStart  = Color(0xFF4C6FFF);
-  static const _activeIcon = Color(0xFFFFFFFF);
-
   static const _items = [
-    (Icons.home_outlined,                Icons.home_rounded,                'Beranda'),
-    (Icons.auto_stories_outlined,        Icons.auto_stories_rounded,        'Pinjaman'),
-    (Icons.favorite_outline_rounded,     Icons.favorite_rounded,            'Favorit'),
-    (Icons.assignment_returned_outlined, Icons.assignment_returned_rounded, 'Kembali'),
-    (Icons.person_outline_rounded,       Icons.person_rounded,              'Profil'),
+    _NavItemData(
+      activeIcon: Icons.home_rounded,
+      inactiveIcon: Icons.home_outlined,
+      label: 'Beranda',
+    ),
+    _NavItemData(
+      activeIcon: Icons.auto_stories_rounded,
+      inactiveIcon: Icons.auto_stories_outlined,
+      label: 'Pinjaman',
+    ),
+    _NavItemData(
+      activeIcon: Icons.favorite_rounded,
+      inactiveIcon: Icons.favorite_outline_rounded,
+      label: 'Favorit',
+    ),
+    _NavItemData(
+      activeIcon: Icons.assignment_returned_rounded,
+      inactiveIcon: Icons.assignment_returned_outlined,
+      label: 'Kembali',
+    ),
+    _NavItemData(
+      activeIcon: Icons.person_rounded,
+      inactiveIcon: Icons.person_outline_rounded,
+      label: 'Profil',
+    ),
   ];
 
-  late AnimationController _blobCtrl;
-  late Animation<double> _blobAnim;
-  double _fromIdx = 0;
-  double _toIdx   = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _fromIdx = widget.currentIndex.toDouble();
-    _toIdx   = widget.currentIndex.toDouble();
-    _blobCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
-    _blobAnim = CurvedAnimation(
-      parent: _blobCtrl,
-      curve: Curves.easeInOutCubic,
-    );
-  }
-
-  @override
-  void didUpdateWidget(_NavyBottomNav old) {
-    super.didUpdateWidget(old);
-    if (old.currentIndex != widget.currentIndex) {
-      _fromIdx = old.currentIndex.toDouble();
-      _toIdx   = widget.currentIndex.toDouble();
-      _blobCtrl.forward(from: 0.0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _blobCtrl.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final totalItems = _items.length;
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [_barTop, _barBg],
-        ),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.50),
-            blurRadius: 32,
-            offset: const Offset(0, -8),
-          ),
-          BoxShadow(
-            color: _blobStart.withValues(alpha: 0.12),
-            blurRadius: 20,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-        child: SafeArea(
-          child: SizedBox(
-            height: 76,
-            child: LayoutBuilder(builder: (ctx, constraints) {
-              final itemW = constraints.maxWidth / totalItems;
-
-              return Stack(
-                children: [
-                  // ── Liquid Blob ──────────────────────────────────────────
-                  AnimatedBuilder(
-                    animation: _blobAnim,
-                    builder: (_, __) {
-                      final blobIdx = _fromIdx + (_toIdx - _fromIdx) * _blobAnim.value;
-                      final blobLeft = blobIdx * itemW + (itemW - 56) / 2;
-                      return Positioned(
-                        left: blobLeft,
-                        top: 10,
-                        child: _LiquidBlob(
-                          progress: _blobAnim.value,
-                          from: _fromIdx,
-                          to: _toIdx,
-                        ),
-                      );
-                    },
-                  ),
-                  // ── Top glow line ────────────────────────────────────────
-                  Positioned(
-                    top: 0, left: 0, right: 0,
-                    child: AnimatedBuilder(
-                      animation: _blobAnim,
-                      builder: (_, __) {
-                        final blobIdx = _fromIdx + (_toIdx - _fromIdx) * _blobAnim.value;
-                        final centerX = blobIdx * itemW + itemW / 2;
-                        return CustomPaint(
-                          size: Size(constraints.maxWidth, 3),
-                          painter: _GlowLinePainter(
-                            centerX: centerX,
-                            totalWidth: constraints.maxWidth,
-                            color: _blobStart,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  // ── Nav Items ────────────────────────────────────────────
-                  Row(
-                    children: List.generate(totalItems, (i) {
-                      final item = _items[i];
-                      final sel  = widget.currentIndex == i;
-                      return Expanded(
-                        child: GestureDetector(
-                          onTap: () => widget.onTap(i),
-                          behavior: HitTestBehavior.opaque,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              // Icon
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 300),
-                                transitionBuilder: (child, anim) {
-                                  return ScaleTransition(
-                                    scale: anim,
-                                    child: FadeTransition(opacity: anim, child: child),
-                                  );
-                                },
-                                child: Icon(
-                                  sel ? item.$2 : item.$1,
-                                  key: ValueKey('${i}_$sel'),
-                                  color: sel
-                                      ? _activeIcon
-                                      : _white.withValues(alpha: 0.28),
-                                  size: sel ? 24 : 22,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              // Label
-                              AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 280),
-                                style: GoogleFonts.poppins(
-                                  fontSize: 9.5,
-                                  fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
-                                  color: sel
-                                      ? _white
-                                      : _white.withValues(alpha: 0.28),
-                                  letterSpacing: sel ? 0.3 : 0.0,
-                                ),
-                                child: Text(
-                                  item.$3,
-                                  textAlign: TextAlign.center,
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              );
-            }),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Liquid Blob Widget
-// ─────────────────────────────────────────────────────────────────────────────
-class _LiquidBlob extends StatelessWidget {
-  final double progress;
-  final double from;
-  final double to;
-  const _LiquidBlob({required this.progress, required this.from, required this.to});
-
-  @override
-  Widget build(BuildContext context) {
-    // Blob stretches horizontally mid-animation (like liquid), then snaps back
-    final stretch = 1.0 + (0.35 * (1 - (progress * 2 - 1).abs()));
-    final w = 56.0 * stretch;
-    final h = 52.0 / stretch.clamp(1.0, 1.3);
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
 
     return Container(
-      width: w,
-      height: h,
+      margin: EdgeInsets.fromLTRB(16, 0, 16, bottomPadding > 0 ? bottomPadding : 12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(h / 2),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF4C6FFF), Color(0xFF7B5CFF)],
+          colors: [
+            Color(0xFF0F1D40),
+            Color(0xFF182956),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.10),
+          width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF4C6FFF).withValues(alpha: 0.60),
-            blurRadius: 18,
-            spreadRadius: 0,
-            offset: const Offset(0, 6),
+            color: const Color(0xFF0A122A).withValues(alpha: 0.40),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
           ),
           BoxShadow(
-            color: const Color(0xFF7B5CFF).withValues(alpha: 0.30),
-            blurRadius: 28,
-            spreadRadius: 2,
-            offset: const Offset(0, 4),
+            color: const Color(0xFF4C6FFF).withValues(alpha: 0.15),
+            blurRadius: 16,
+            offset: const Offset(0, 2),
           ),
         ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: List.generate(_items.length, (index) {
+            final item = _items[index];
+            final isSelected = currentIndex == index;
+
+            return Expanded(
+              child: GestureDetector(
+                onTap: () => onTap(index),
+                behavior: HitTestBehavior.opaque,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? const Color(0xFF4C6FFF).withValues(alpha: 0.18)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                    border: isSelected
+                        ? Border.all(
+                            color: const Color(0xFF4C6FFF).withValues(alpha: 0.30),
+                            width: 1,
+                          )
+                        : null,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Active indicator glowing pip
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        width: isSelected ? 16 : 0,
+                        height: 3,
+                        margin: const EdgeInsets.only(bottom: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF4C6FFF),
+                          borderRadius: BorderRadius.circular(3),
+                          boxShadow: isSelected
+                              ? [
+                                  BoxShadow(
+                                    color: const Color(0xFF4C6FFF).withValues(alpha: 0.8),
+                                    blurRadius: 6,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                      ),
+                      // Icon with animated scale
+                      AnimatedScale(
+                        scale: isSelected ? 1.12 : 1.0,
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOutBack,
+                        child: Icon(
+                          isSelected ? item.activeIcon : item.inactiveIcon,
+                          color: isSelected
+                              ? Colors.white
+                              : const Color(0xFF8E9BB5),
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      // Label text
+                      AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 200),
+                        style: GoogleFonts.poppins(
+                          fontSize: 9.5,
+                          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? Colors.white
+                              : const Color(0xFF8E9BB5),
+                          letterSpacing: isSelected ? 0.2 : 0.0,
+                        ),
+                        child: Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
       ),
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Glow Line Painter (top accent line that follows active tab)
-// ─────────────────────────────────────────────────────────────────────────────
-class _GlowLinePainter extends CustomPainter {
-  final double centerX;
-  final double totalWidth;
-  final Color color;
-  const _GlowLinePainter({
-    required this.centerX,
-    required this.totalWidth,
-    required this.color,
+class _NavItemData {
+  final IconData activeIcon;
+  final IconData inactiveIcon;
+  final String label;
+
+  const _NavItemData({
+    required this.activeIcon,
+    required this.inactiveIcon,
+    required this.label,
   });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..shader = RadialGradient(
-        colors: [color, color.withValues(alpha: 0.0)],
-        radius: 0.5,
-      ).createShader(Rect.fromCenter(
-        center: Offset(centerX, 0),
-        width: 100,
-        height: 6,
-      ))
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.fill;
-
-    final rect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(centerX, 1), width: 80, height: 2.5),
-      const Radius.circular(2),
-    );
-    canvas.drawRRect(rect, paint);
-  }
-
-  @override
-  bool shouldRepaint(_GlowLinePainter old) =>
-      old.centerX != centerX || old.color != color;
 }
 

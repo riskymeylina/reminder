@@ -984,7 +984,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
           // Section Recommendations
           if (recommendations.isNotEmpty) ...[
             const SizedBox(height: 8),
-            _sectionHeader(Icons.lightbulb_outline_rounded, 'Rekomendasi Cerdas'),
+            _sectionHeader(Icons.notifications_active_rounded, 'Status Tenggat Pengembalian'),
             const SizedBox(height: 8),
             ...recommendations.map((rec) => Container(
                   margin: const EdgeInsets.only(bottom: 8),
@@ -1035,7 +1035,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
           ],
 
           // Section Automatic
-          _sectionHeader(Icons.auto_awesome_rounded, 'Pengingat Otomatis (Peminjaman)'),
+          _sectionHeader(Icons.schedule_rounded, 'Pengingat Peminjaman Buku'),
           const SizedBox(height: 8),
           if (autoReminders.isEmpty)
             _emptySection('Belum ada pengingat peminjaman aktif')

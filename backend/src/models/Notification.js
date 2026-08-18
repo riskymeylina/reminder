@@ -22,8 +22,9 @@ const Notification = sequelize.define('Notification', {
     allowNull: false,
   },
   type: {
-    type: DataTypes.ENUM('reminder', 'info', 'promo'),
+    type: DataTypes.STRING,
     allowNull: false,
+    defaultValue: 'peminjaman',
   },
   isRead: {
     type: DataTypes.BOOLEAN,

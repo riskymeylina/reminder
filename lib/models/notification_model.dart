@@ -1,4 +1,4 @@
-enum NotificationType { reminder, info, promo }
+enum NotificationType { reminder, peminjaman }
 
 class NotificationModel {
   final String id;
@@ -21,15 +21,11 @@ class NotificationModel {
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
     NotificationType typeVal;
-    switch (json['type']) {
-      case 'reminder':
-        typeVal = NotificationType.reminder;
-        break;
-      case 'promo':
-        typeVal = NotificationType.promo;
-        break;
-      default:
-        typeVal = NotificationType.info;
+    final t = (json['type'] ?? '').toString().toLowerCase();
+    if (t == 'reminder') {
+      typeVal = NotificationType.reminder;
+    } else {
+      typeVal = NotificationType.peminjaman;
     }
 
     return NotificationModel(
@@ -44,25 +40,12 @@ class NotificationModel {
   }
 
   Map<String, dynamic> toJson() {
-    String typeStr;
-    switch (type) {
-      case NotificationType.reminder:
-        typeStr = 'reminder';
-        break;
-      case NotificationType.promo:
-        typeStr = 'promo';
-        break;
-      case NotificationType.info:
-        typeStr = 'info';
-        break;
-    }
-
     return {
       'id': id,
       'title': title,
       'message': message,
       'createdAt': timestamp.toIso8601String(),
-      'type': typeStr,
+      'type': type == NotificationType.reminder ? 'reminder' : 'peminjaman',
       'isRead': isRead,
       'iconData': iconData,
     };
@@ -71,64 +54,54 @@ class NotificationModel {
   String get typeLabel {
     switch (type) {
       case NotificationType.reminder:
-        return 'Reminder';
-      case NotificationType.info:
-        return 'Info';
-      case NotificationType.promo:
-        return 'Promo';
+        return 'Pengingat';
+      case NotificationType.peminjaman:
+        return 'Peminjaman';
     }
   }
 }
 
-// Mock Data
+// Mock Data Khusus Peminjaman & Pengingat Perpustakaan (Tanpa Ikon AI)
 class NotificationData {
   static List<NotificationModel> sampleNotifications = [
     NotificationModel(
       id: 'n1',
-      title: 'Jatuh Tempo Besok!',
-      message: 'Buku "Laskar Pelangi" harus dikembalikan besok sebelum pkl 17.00.',
+      title: 'Jatuh Tempo Besok',
+      message: 'Buku "Laskar Pelangi" harus dikembalikan besok sebelum pkl 17.00 WIB.',
       timestamp: DateTime.now().subtract(const Duration(minutes: 30)),
       type: NotificationType.reminder,
       isRead: false,
     ),
     NotificationModel(
       id: 'n2',
-      title: 'Buku Siap Diambil',
-      message: '"Bumi Manusia" yang Anda pesan sudah tersedia. Segera ambil dalam 2 hari.',
-      timestamp: DateTime.now().subtract(const Duration(hours: 2)),
-      type: NotificationType.info,
+      title: 'Peminjaman Berhasil',
+      message: 'Anda berhasil meminjam buku "Atomic Habits". Batas pengembalian 7 hari ke depan.',
+      timestamp: DateTime.now().subtract(const Duration(hours: 1)),
+      type: NotificationType.peminjaman,
       isRead: false,
     ),
     NotificationModel(
       id: 'n3',
-      title: 'Festival Buku Nasional 🎉',
-      message: 'Dapatkan diskon denda 50% untuk anggota aktif selama bulan Agustus!',
-      timestamp: DateTime.now().subtract(const Duration(hours: 5)),
-      type: NotificationType.promo,
+      title: 'Buku Siap Diambil di Sirkulasi',
+      message: '"Bumi Manusia" yang Anda minta telah disiapkan petugas. Silakan ambil di meja sirkulasi.',
+      timestamp: DateTime.now().subtract(const Duration(hours: 3)),
+      type: NotificationType.peminjaman,
       isRead: false,
     ),
     NotificationModel(
       id: 'n4',
-      title: 'Peminjaman Berhasil',
-      message: 'Anda berhasil meminjam "Sapiens". Batas pengembalian 14 hari ke depan.',
+      title: 'Pengembalian Berhasil',
+      message: 'Buku "Sapiens" telah berhasil dikembalikan ke perpustakaan. Terima kasih telah membaca!',
       timestamp: DateTime.now().subtract(const Duration(days: 1)),
-      type: NotificationType.info,
+      type: NotificationType.peminjaman,
       isRead: true,
     ),
     NotificationModel(
       id: 'n5',
-      title: 'Pengingat Pengembalian',
-      message: '"Atomic Habits" harus dikembalikan dalam 3 hari lagi.',
+      title: 'Pengingat H-3 Pengembalian',
+      message: 'Buku "Filosofi Teras" akan jatuh tempo dalam 3 hari lagi. Siapkan bukumu ya!',
       timestamp: DateTime.now().subtract(const Duration(days: 2)),
       type: NotificationType.reminder,
-      isRead: true,
-    ),
-    NotificationModel(
-      id: 'n6',
-      title: 'Koleksi Baru Tersedia',
-      message: '25 judul buku baru telah ditambahkan. Cek koleksi terbaru sekarang!',
-      timestamp: DateTime.now().subtract(const Duration(days: 3)),
-      type: NotificationType.promo,
       isRead: true,
     ),
   ];

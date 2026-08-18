@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { Peminjaman, Buku, Reminder, Mahasiswa } = require('../models');
+const { Peminjaman, Buku, Reminder, Mahasiswa, Notification } = require('../models');
 const auth = require('../middlewares/auth');
 
 const mapBukuToBook = (buku) => {
@@ -108,8 +108,17 @@ router.post('/', auth, async (req, res) => {
         bookTitle: book.judul,
         notes: `Batas pengembalian buku: ${formattedDate}. Silakan kembalikan tepat waktu untuk menghindari denda.`,
       });
+
+      // Create in-app Notification for the loan
+      await Notification.create({
+        userId: req.user.id,
+        title: `Peminjaman Berhasil`,
+        message: `Kamu berhasil meminjam buku "${book.judul}". Batas pengembalian: ${formattedDate}.`,
+        type: 'peminjaman',
+        isRead: false,
+      });
     } catch (err) {
-      console.error('Error automatically creating reminder:', err);
+      console.error('Error automatically creating reminder or notification:', err);
     }
 
     res.status(201).json(peminjaman);
@@ -131,9 +140,11 @@ router.put('/:id/return', auth, async (req, res) => {
     await p.update({ status: isLate ? 'terlambat' : 'dikembalikan', tgl_kembali: now });
 
     // Update book status and stock
+    let bookTitle = 'Buku';
     try {
       const book = await Buku.findByPk(p.id_buku);
       if (book) {
+        bookTitle = book.judul;
         await book.update({
           isAvailable: true,
           stok: (book.stok || 0) + 1,
@@ -168,8 +179,17 @@ router.put('/:id/return', auth, async (req, res) => {
           }
         }
       );
+
+      // Create in-app Notification for the return
+      await Notification.create({
+        userId: req.user.id,
+        title: `Pengembalian Berhasil`,
+        message: `Buku "${bookTitle}" telah berhasil dikembalikan ke perpustakaan. Terima kasih!`,
+        type: 'peminjaman',
+        isRead: false,
+      });
     } catch (err) {
-      console.error('Error automatically deactivating reminder:', err);
+      console.error('Error automatically updating reminder or notification:', err);
     }
 
     res.json(p);

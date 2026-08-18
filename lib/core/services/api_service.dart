@@ -15,11 +15,11 @@ class ApiService {
   //   'tunnel'  → HP fisik di jaringan BERBEDA (internet)
   //   'custom'  → gunakan URL custom di bawah
   //
-  static const String _mode = 'wifi';
+  static const String _mode = 'auto';
 
   // 📶 IP lokal komputer kamu (cek dengan: ipconfig di Windows)
-  // Ganti dengan IP WiFi komputer kamu!
-  static const String _localIp = '192.168.1.6'; // Computer's local IP address
+  // Ganti dengan IP WiFi komputer kamu jika pakai HP fisik!
+  static const String _localIp = '192.168.100.205'; // Computer's local IP address
 
   // 🌍 URL Tunnel (dari localtunnel/ngrok) untuk jaringan berbeda
   // Salin dari output terminal saat jalankan: USE_TUNNEL=true npm run dev
@@ -31,6 +31,11 @@ class ApiService {
   // ============================================================
 
   static String get baseUrl {
+    // Jika dijalankan di browser (Chrome/Web), selalu gunakan localhost
+    if (kIsWeb) {
+      return 'http://localhost:$_port/api';
+    }
+
     switch (_mode) {
       case 'wifi':
         // HP fisik di WiFi yang SAMA dengan komputer
@@ -46,14 +51,9 @@ class ApiService {
 
       case 'auto':
       default:
-        if (kIsWeb) {
-          return 'http://localhost:$_port/api';
-        } else if (Platform.isAndroid) {
-          // Cek apakah running di emulator atau HP fisik
-          // HP fisik membutuhkan IP lokal komputer, bukan 10.0.2.2
-          return 'http://10.0.2.2:$_port/api'; // Emulator Android
-          // Untuk HP fisik (WiFi sama): return 'http://$_localIp:$_port/api';
-          // Untuk HP fisik (internet):  return '$_tunnelUrl/api';
+        if (Platform.isAndroid) {
+          // Emulator Android
+          return 'http://10.0.2.2:$_port/api';
         } else {
           return 'http://localhost:$_port/api';
         }

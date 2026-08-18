@@ -1,24 +1,28 @@
 import 'dart:async';
-import 'dart:math';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/api_service.dart';
+import 'notification_service.dart';
 
-// ─── Library geofence configuration ──────────────────────────────────────────
-/// Koordinat pusat perpustakaan — ubah sesuai koordinat asli
-const LatLng kLibraryCenter = LatLng(-7.748199247645015, 110.3552770854176);
+// ─── Library Geofence Configuration ──────────────────────────────────────────
+/// Titik koordinat pusat perpustakaan (Dapat dengan mudah diubah/disesuaikan)
+const double kDefaultLibraryLatitude = -7.748199247645015;
+const double kDefaultLibraryLongitude = 110.3552770854176;
+const LatLng kLibraryCenter = LatLng(kDefaultLibraryLatitude, kDefaultLibraryLongitude);
 
-/// Radius geofence dalam meter
-const double kGeofenceRadius = 200.0;
+/// Radius Geofence perpustakaan: 100 Meter
+const double kGeofenceRadius = 100.0;
 
-/// Key untuk menyimpan status geofence terakhir agar tidak double-trigger
-const String _kLastInsideKey = 'geofence_was_inside';
+/// Status Geofence
+enum GeofenceStatus {
+  initial,
+  enter,
+  dwell,
+  exit,
+}
 
-// ─── Data model ───────────────────────────────────────────────────────────────
+// ─── Data Model ───────────────────────────────────────────────────────────────
 class GeofenceAlert {
   final String idPeminjaman;
   final String judul;
@@ -46,10 +50,12 @@ class GeofenceAlert {
       );
 }
 
+/// Model data state geofence untuk UI reaktif (Peta & Dashboard)
 class GeofenceState {
   final bool isInsideZone;
   final double distanceMeters;
   final Position? position;
+  final GeofenceStatus status;
   final List<GeofenceAlert> alerts;
   final bool isLoading;
   final bool permissionDenied;
@@ -59,6 +65,7 @@ class GeofenceState {
     this.isInsideZone = false,
     this.distanceMeters = double.infinity,
     this.position,
+    this.status = GeofenceStatus.initial,
     this.alerts = const [],
     this.isLoading = true,
     this.permissionDenied = false,
@@ -69,221 +76,234 @@ class GeofenceState {
     bool? isInsideZone,
     double? distanceMeters,
     Position? position,
+    GeofenceStatus? status,
     List<GeofenceAlert>? alerts,
     bool? isLoading,
     bool? permissionDenied,
     String? statusMessage,
-  }) =>
-      GeofenceState(
-        isInsideZone: isInsideZone ?? this.isInsideZone,
-        distanceMeters: distanceMeters ?? this.distanceMeters,
-        position: position ?? this.position,
-        alerts: alerts ?? this.alerts,
-        isLoading: isLoading ?? this.isLoading,
-        permissionDenied: permissionDenied ?? this.permissionDenied,
-        statusMessage: statusMessage ?? this.statusMessage,
-      );
+  }) {
+    return GeofenceState(
+      isInsideZone: isInsideZone ?? this.isInsideZone,
+      distanceMeters: distanceMeters ?? this.distanceMeters,
+      position: position ?? this.position,
+      status: status ?? this.status,
+      alerts: alerts ?? this.alerts,
+      isLoading: isLoading ?? this.isLoading,
+      permissionDenied: permissionDenied ?? this.permissionDenied,
+      statusMessage: statusMessage ?? this.statusMessage,
+    );
+  }
 }
 
-// ─── GeofenceService ──────────────────────────────────────────────────────────
-/// Orchestrates all 4 layers:
-///   1. LBS       — continuous GPS position stream via geolocator
-///   2. Geofence  — haversine radius check against kLibraryCenter
-///   3. Context   — calls /api/smart-reminder/trigger to inspect active borrowings
-///   4. Event     — fires local push notification + saves SmartReminder to DB
+/// Geofence Service modular untuk memantau pergerakan lokasi pengguna di area perpustakaan:
+/// - Menggunakan GPS stream kontinu (mendukung background)
+/// - Menghitung jarak terhadap titik perpustakaan (Radius 100m)
+/// - Mencegah spam notifikasi saat pengguna masih di area yang sama (Cooldown anti-spam)
+/// - Memanggil notifikasi lokal otomatis saat status ENTER
 class GeofenceService extends ChangeNotifier {
-  // Singleton
   static final GeofenceService _instance = GeofenceService._internal();
   factory GeofenceService() => _instance;
   GeofenceService._internal();
 
-  // ── State ──────────────────────────────────────────────────────────
+  // ── State & Stream ────────────────────────────────────────────────────────
   GeofenceState _state = const GeofenceState();
   GeofenceState get state => _state;
 
-  StreamSubscription<Position>? _positionSub;
-  bool _wasInside = false;
-  bool _initialized = false;
+  StreamSubscription<Position>? _positionSubscription;
+  bool _isListening = false;
+  bool get isListening => _isListening;
 
-  // ── Local notifications ────────────────────────────────────────────
-  final _localNotif = FlutterLocalNotificationsPlugin();
+  // ── Koordinat Target ──────────────────────────────────────────────────────
+  double _targetLatitude = kDefaultLibraryLatitude;
+  double _targetLongitude = kDefaultLibraryLongitude;
+  double _targetRadius = kGeofenceRadius;
 
-  Future<void> _initLocalNotifications() async {
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const ios = DarwinInitializationSettings();
-    await _localNotif.initialize(
-      const InitializationSettings(android: android, iOS: ios),
-    );
-  }
+  double get targetLatitude => _targetLatitude;
+  double get targetLongitude => _targetLongitude;
+  double get targetRadius => _targetRadius;
 
-  Future<void> _showLocalNotification(String title, String body, {int id = 0}) async {
-    if (kIsWeb) return; // local notifications don't work on web
-    const androidDetails = AndroidNotificationDetails(
-      'smartreminder_geofence',
-      'Geofence Alerts',
-      channelDescription: 'Notifikasi saat masuk area perpustakaan',
-      importance: Importance.max,
-      priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
-    );
-    const iosDetails = DarwinNotificationDetails();
-    await _localNotif.show(
-      id,
-      title,
-      body,
-      const NotificationDetails(android: androidDetails, iOS: iosDetails),
-    );
-  }
+  // ── Anti-Spam Cooldown ────────────────────────────────────────────────────
+  DateTime? _lastNotificationTime;
+  static const int _notificationCooldownMinutes = 30;
+  static const String _kLastInsideKey = 'geofence_last_inside_state';
 
-  // ── Initialise ─────────────────────────────────────────────────────
+  /// Inisialisasi dan mulai pemantauan Geofence
   Future<void> init() async {
-    if (_initialized) return;
-    _initialized = true;
-    await _initLocalNotifications();
-    await _loadPersistedState();
-    await _startTracking();
+    await startGeofencing();
   }
 
-  Future<void> _loadPersistedState() async {
-    final prefs = await SharedPreferences.getInstance();
-    _wasInside = prefs.getBool(_kLastInsideKey) ?? false;
-  }
-
-  Future<void> _persistState(bool inside) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kLastInsideKey, inside);
-  }
-
-  // ── Layer 1: LBS — GPS tracking ────────────────────────────────────
-  Future<void> _startTracking() async {
-    // Permission
-    LocationPermission perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
+  /// Memeriksa kembali izin dan memulai ulang pelacakan lokasi
+  Future<void> checkAndRetryTracking() async {
+    final permission = await Geolocator.requestPermission();
+    if (permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always) {
+      await startGeofencing();
+    } else if (permission == LocationPermission.deniedForever) {
+      await Geolocator.openAppSettings();
     }
-    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      _update(_state.copyWith(
+  }
+
+  /// Mulai memantau lokasi secara kontinu (Foreground & Background)
+  Future<void> startGeofencing() async {
+    if (_isListening) return;
+
+    // Periksa status permission
+    final permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      _state = _state.copyWith(
         isLoading: false,
         permissionDenied: true,
-        statusMessage: 'Izin lokasi ditolak.',
-      ));
+        statusMessage: 'Izin lokasi belum diberikan.',
+      );
+      notifyListeners();
       return;
     }
 
-    const settings = LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 10);
-    _positionSub?.cancel();
-    _positionSub = Geolocator.getPositionStream(locationSettings: settings)
-        .listen(_onPosition, onError: (_) {});
-  }
+    _state = _state.copyWith(isLoading: true, permissionDenied: false);
+    notifyListeners();
 
-  Future<void> checkAndRetryTracking() async {
-    _update(_state.copyWith(isLoading: true, permissionDenied: false, statusMessage: 'Meminta izin lokasi…'));
-    LocationPermission perm = await Geolocator.requestPermission();
-    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      _update(_state.copyWith(
-        isLoading: false,
-        permissionDenied: true,
-        statusMessage: 'Izin lokasi ditolak.',
-      ));
-    } else {
-      await _startTracking();
-    }
-  }
-
-  // ── Layer 2: Geofence — radius check ───────────────────────────────
-  void _onPosition(Position pos) {
-    final userLL = LatLng(pos.latitude, pos.longitude);
-    final dist = _haversine(userLL, kLibraryCenter);
-    final inside = dist <= kGeofenceRadius;
-
-    final msg = inside
-        ? 'Anda berada di dalam zona perpustakaan!'
-        : 'Anda berada ${dist.toStringAsFixed(0)} m dari perpustakaan';
-
-    _update(_state.copyWith(
-      position: pos,
-      isInsideZone: inside,
-      distanceMeters: dist,
-      isLoading: false,
-      statusMessage: msg,
-    ));
-
-    // ── Layers 3 & 4: trigger only on ENTER transition ─────────────
-    if (inside && !_wasInside) {
-      _onEnterZone(pos);
-    }
-    _wasInside = inside;
-    _persistState(inside);
-  }
-
-  // ── Layer 3 & 4: Context-aware + Event-driven ──────────────────────
-  Future<void> _onEnterZone(Position pos) async {
-    // Log raw geofence entry
+    // Dapatkan posisi awal secara cepat
     try {
-      await ApiService.post('/geofence/log', {
-        'event': 'ENTER',
-        'latitude': pos.latitude,
-        'longitude': pos.longitude,
-      });
+      final initialPos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      _processNewPosition(initialPos);
+    } catch (e) {
+      debugPrint('Warning getting initial position: $e');
+    }
+
+    // Konfigurasi stream lokasi Android/iOS
+    final locationSettings = LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 5, // Pembaruan tiap pergeseran 5 meter
+    );
+
+    _positionSubscription?.cancel();
+    _positionSubscription = Geolocator.getPositionStream(
+      locationSettings: locationSettings,
+    ).listen(
+      (Position position) {
+        _processNewPosition(position);
+      },
+      onError: (error) {
+        debugPrint('Geofence position stream error: $error');
+        _state = _state.copyWith(
+          isLoading: false,
+          statusMessage: 'Gagal membaca sinyal GPS.',
+        );
+        notifyListeners();
+      },
+    );
+
+    _isListening = true;
+  }
+
+  /// Hentikan pemantauan Geofence
+  void stopGeofencing() {
+    _positionSubscription?.cancel();
+    _positionSubscription = null;
+    _isListening = false;
+    notifyListeners();
+  }
+
+  /// Mengubah titik koordinat perpustakaan secara dinamis jika diperlukan
+  void updateLibraryLocation({
+    required double latitude,
+    required double longitude,
+    double radius = 100.0,
+  }) {
+    _targetLatitude = latitude;
+    _targetLongitude = longitude;
+    _targetRadius = radius;
+    if (_state.position != null) {
+      _processNewPosition(_state.position!);
+    }
+  }
+
+  /// Proses perhitungan jarak dan evaluasi status Geofence (ENTER / DWELL / EXIT)
+  void _processNewPosition(Position pos) async {
+    final distance = Geolocator.distanceBetween(
+      pos.latitude,
+      pos.longitude,
+      _targetLatitude,
+      _targetLongitude,
+    );
+
+    final bool isInside = distance <= _targetRadius;
+    final bool wasInside = _state.isInsideZone;
+
+    GeofenceStatus currentStatus = _state.status;
+
+    if (!wasInside && isInside) {
+      // ── Event: Pengguna baru saja MASUK radius 100 meter (ENTER) ───────────
+      currentStatus = GeofenceStatus.enter;
+      _triggerEnterNotification();
+    } else if (wasInside && isInside) {
+      // ── Event: Pengguna masih berada di dalam radius (DWELL) ───────────────
+      currentStatus = GeofenceStatus.dwell;
+    } else if (wasInside && !isInside) {
+      // ── Event: Pengguna KELUAR dari radius 100 meter (EXIT) ────────────────
+      currentStatus = GeofenceStatus.exit;
+      debugPrint('User exited library geofence area.');
+    }
+
+    String statusText;
+    if (isInside) {
+      statusText = 'Kamu berada di dalam area perpustakaan (${distance.toStringAsFixed(0)} m)';
+    } else {
+      statusText = '${distance.toStringAsFixed(0)} m dari perpustakaan';
+    }
+
+    _state = _state.copyWith(
+      isInsideZone: isInside,
+      distanceMeters: distance,
+      position: pos,
+      status: currentStatus,
+      isLoading: false,
+      permissionDenied: false,
+      statusMessage: statusText,
+    );
+
+    // Simpan status terakhir ke SharedPreferences
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kLastInsideKey, isInside);
     } catch (_) {}
 
-    // Call context-aware engine on the backend
-    try {
-      final resp = await ApiService.post('/smart-reminder/trigger', {
-        'lokasi_terdeteksi': 'Perpustakaan Universitas Teknologi Yogyakarta',
-        'latitude': pos.latitude,
-        'longitude': pos.longitude,
-      });
-
-      if (resp.statusCode == 200) {
-        final data = jsonDecode(resp.body);
-        final List rawAlerts = data['alerts'] ?? [];
-        final alerts = rawAlerts.map((a) => GeofenceAlert.fromJson(a)).toList();
-
-        _update(_state.copyWith(alerts: alerts));
-
-        // ── Layer 4: Event-driven local push notifications ─────────
-        for (int i = 0; i < alerts.length; i++) {
-          await _showLocalNotification(alerts[i].title, alerts[i].message, id: i);
-        }
-
-        // Generic entry notification if no specific alert
-        if (alerts.isEmpty) {
-          await _showLocalNotification(
-            'Anda di Perpustakaan',
-            'Selamat datang! Cek buku yang perlu dikembalikan.',
-          );
-        }
-      }
-    } catch (_) {
-      // Show generic entry notification even if API call fails
-      await _showLocalNotification(
-        'Anda di Perpustakaan',
-        'Selamat datang di area perpustakaan!',
-      );
-    }
+    notifyListeners();
   }
 
-  void _update(GeofenceState newState) {
-    _state = newState;
-    notifyListeners();
+  /// Menjalankan notifikasi lokal otomatis saat status ENTER dengan proteksi Anti-Spam
+  Future<void> _triggerEnterNotification() async {
+    final now = DateTime.now();
+
+    // Cek cooldown anti-spam agar tidak muncul berulang saat sinyal GPS sedikit bergeser
+    if (_lastNotificationTime != null) {
+      final diff = now.difference(_lastNotificationTime!).inMinutes;
+      if (diff < _notificationCooldownMinutes) {
+        debugPrint('Geofence notification ignored: within cooldown ($diff min < $_notificationCooldownMinutes min)');
+        return;
+      }
+    }
+
+    _lastNotificationTime = now;
+
+    // Tampilkan notifikasi pop-up heads-up langsung
+    await NotificationService.instance.showGeofenceNotification(
+      title: 'Smart Reminder Perpustakaan',
+      body: 'Kamu berada di dekat perpustakaan! Jangan lupa cek jadwal pengembalian atau peminjaman bukumu.',
+    );
+
+    debugPrint('Geofence ENTER notification triggered successfully!');
   }
 
   @override
   void dispose() {
-    _positionSub?.cancel();
+    stopGeofencing();
     super.dispose();
   }
-
-  // ── Haversine distance (meters) ────────────────────────────────────
-  double _haversine(LatLng a, LatLng b) {
-    const r = 6371000.0;
-    final dLat = _rad(b.latitude - a.latitude);
-    final dLon = _rad(b.longitude - a.longitude);
-    final x = sin(dLat / 2) * sin(dLat / 2) +
-        cos(_rad(a.latitude)) * cos(_rad(b.latitude)) * sin(dLon / 2) * sin(dLon / 2);
-    return r * 2 * atan2(sqrt(x), sqrt(1 - x));
-  }
-
-  double _rad(double d) => d * pi / 180;
 }

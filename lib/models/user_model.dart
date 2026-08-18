@@ -75,7 +75,7 @@ class UserModel {
     totalBorrowed: 24,
     wishlistCount: 7,
     nim: '225410101',
-    prodi: 'Informatika',
+    prodi: '',
     telepon: '081234567890',
     alamat: 'Sleman, Yogyakarta',
     fotoUrl: '',
